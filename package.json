@@ -1,0 +1,12 @@
+{
+  "name": "dsh-todo-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Android 待办清单：混合列表、周期变色、2x4 桌面小部件",
+  "scripts": {
+    "test": "node tests/ui.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.0"
+  }
+}

@@ -1,0 +1,7 @@
+build/
+dist/*.tmp
+node_modules/
+*.keystore
+tests/out/
+tests/json.jar
+.DS_Store
