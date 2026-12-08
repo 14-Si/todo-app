@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { JSDOM } from 'jsdom';
+const {JSDOM} = await import('/root/workspace/todo/node_modules/jsdom/lib/api.js');
 
 const html = fs.readFileSync('assets/index.html','utf8');
 let pass=0, fail=0;
@@ -44,11 +44,18 @@ const qa=(d,s)=>[...d.querySelectorAll(s)];
   // 再加一个自定义，结束时间明天 → 应排在周报前
   click(w, q(d,'#fab'));
   click(w, q(d,'#fTypes [data-pick="custom"]'));
-  ok('自定义显示起止', !q(d,'#fRange').classList.contains('hidden'));
+  ok('自定义显示日历', !q(d,'#fCustom').classList.contains('hidden'));
+  ok('日历有日期格', qa(d,'#fCal .cal-d').length >= 28, qa(d,'#fCal .cal-d').length);
+  ok('快捷截止三个按钮', qa(d,'#fQuick [data-quick]').length === 3);
+  ok('默认截止标签', q(d,'#fDueLabel').textContent.includes(':'), q(d,'#fDueLabel').textContent);
+  // 点日历上的 15 号，截止标签应变化
+  const day15 = qa(d,'#fCal .cal-d').find(function(x){ return x.textContent === '15'; });
+  ok('日历可点日期', !!day15);
+  if (day15) click(w, day15);
+  ok('点日历后标签含 15', q(d,'#fDueLabel').textContent.includes('15'), q(d,'#fDueLabel').textContent);
   q(d,'#fTitle').value='明天交付';
-  const t=new Date(); t.setDate(t.getDate()+1);
-  const pad=n=>String(n).padStart(2,'0');
-  q(d,'#fEnd').value = t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate())+'T18:00';
+  click(w, q(d,'#fQuick [data-quick="today"]'));
+  ok('快捷当天为 23:59', q(d,'#fDueLabel').textContent.includes('23:59'), q(d,'#fDueLabel').textContent);
   click(w, q(d,'#fSave'));
   ok('排序按结束时间', qa(d,'.list > .node .tt').map(x=>x.textContent)[0]==='明天交付', qa(d,'.list > .node .tt').map(x=>x.textContent));
   // 置顶周报
@@ -88,6 +95,30 @@ const qa=(d,s)=>[...d.querySelectorAll(s)];
   // 重载
   const dom2 = boot({data: raw}); const d2=dom2.window.document;
   ok('重载后保留', qa(d2,'.list > .node').length===2, qa(d2,'.list > .node').length);
+}
+
+// 1b. 快捷截止时间
+{
+  const dom = boot(); const w = dom.window, d = w.document;
+  const add = function(kind){
+    click(w, q(d,'#fab'));
+    click(w, q(d,'#fTypes [data-pick="custom"]'));
+    q(d,'#fTitle').value = 'T-' + kind;
+    click(w, q(d,'#fQuick [data-quick="' + kind + '"]'));
+    click(w, q(d,'#fSave'));
+  };
+  add('today'); add('week'); add('month');
+  const items = JSON.parse(w.localStorage.getItem('dsh.todo.v2')).items;
+  const now = new Date();
+  const eod = function(dt){ dt.setHours(23,59,0,0); return dt.getTime(); };
+  const todayEnd = eod(new Date(now));
+  const wd = (now.getDay() + 6) % 7;
+  const sun = new Date(now); sun.setDate(now.getDate() + (6 - wd));
+  const weekEnd = eod(sun);
+  const monthEnd = new Date(now.getFullYear(), now.getMonth()+1, 0, 23, 59, 0, 0).getTime();
+  ok('当天快捷截止', items[0].end === todayEnd, [items[0].end, todayEnd]);
+  ok('本周快捷截止', items[1].end === weekEnd, [items[1].end, weekEnd]);
+  ok('本月快捷截止', items[2].end === monthEnd, [items[2].end, monthEnd]);
 }
 
 // 2. 原生桥接

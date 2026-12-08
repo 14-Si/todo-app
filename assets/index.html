@@ -110,19 +110,31 @@
   .sheet h3 .x{margin-left:auto;border:none;background:#f2efe8;color:#7b7568;width:28px;height:28px;border-radius:50%;font-size:13px}
   .field{margin-bottom:12px}
   .field label{display:block;font-size:12px;color:#8a8477;margin-bottom:5px}
-  .field input[type=text],.field textarea,.field input[type=datetime-local]{
+  .field input[type=text],.field textarea,.field input[type=time]{
     width:100%;border:1px solid #e3ded2;border-radius:10px;padding:9px 10px;font-size:15px;
     font-family:inherit;background:#fdfcf9;color:#26241f;outline:none;
   }
   .field input:focus,.field textarea:focus{border-color:#8fae86;background:#fff}
-  .field textarea{min-height:54px;resize:vertical}
+  .field textarea{min-height:48px;resize:vertical}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chip{border:1px solid #e3ded2;background:#fdfcf9;border-radius:20px;padding:5px 12px;font-size:13px;color:#6b6558}
   .chip.on{background:#e8f7e5;border-color:#8fae86;color:#2f6b32;font-weight:600}
+  .cal{border:1px solid #e9e4d8;border-radius:12px;padding:8px 8px 6px;background:#fdfcf9}
+  .cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .cal-title{font-size:13px;font-weight:600;color:#4a463c}
+  .cal-nav{width:28px;height:28px;border-radius:8px;border:1px solid #e6e1d5;background:#fff;color:#6b6558;font-size:15px;padding:0;line-height:1}
+  .cal-nav:active{background:#f2efe7}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+  .cal-w{font-size:10px;color:#a8a294;text-align:center;padding:2px 0 3px}
+  .cal-d{height:38px;border:none;background:transparent;border-radius:8px;font-size:13px;color:#33302a;padding:0;display:flex;align-items:center;justify-content:center;font-family:inherit}
+  .cal-d.today{box-shadow:inset 0 0 0 1px #b9d6b3;color:#2f6b3a;font-weight:600}
+  .cal-d.sel{background:#2f6b3a;color:#fff;font-weight:600;box-shadow:none}
+  .cal-d:active{background:#e8f2e4}
+  .due-label{font-size:11.5px;color:#8a8477;font-weight:400;margin-left:4px}
   .range{display:flex;gap:10px}
   .range .field{flex:1;min-width:0}
   .hidden{display:none !important}
-  .sheet-foot{display:flex;gap:10px;margin-top:6px}
+  .sheet-foot{display:flex;gap:10px;margin-top:8px}
   .btn{flex:1;height:44px;border-radius:12px;border:1px solid #e3ded2;background:#fff;font-size:15px;font-weight:600;color:#5f5a4f}
   .btn.primary{background:#2f6b3a;border-color:#2f6b3a;color:#fff}
   .btn.danger{color:#c0392b;border-color:#f0c9c2;background:#fff7f5}
@@ -188,9 +200,23 @@
       <label>备注（可选）</label>
       <textarea id="fNote" maxlength="500" placeholder="补充说明"></textarea>
     </div>
-    <div class="range hidden" id="fRange">
-      <div class="field"><label>开始</label><input type="datetime-local" id="fStart" /></div>
-      <div class="field"><label>结束</label><input type="datetime-local" id="fEnd" /></div>
+    <div class="hidden" id="fCustom">
+      <div class="field">
+        <label>快捷截止</label>
+        <div class="chips" id="fQuick">
+          <button type="button" class="chip" data-quick="today">当天</button>
+          <button type="button" class="chip" data-quick="week">本周</button>
+          <button type="button" class="chip" data-quick="month">本月</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>截止日期 <span class="due-label" id="fDueLabel"></span></label>
+        <div class="cal" id="fCal"></div>
+      </div>
+      <div class="field">
+        <label>截止时间</label>
+        <input type="time" id="fTime" value="23:59" />
+      </div>
     </div>
     <div class="sheet-foot">
       <button class="btn" data-close="ovEditor">取消</button>
@@ -681,28 +707,81 @@ function moveTo(type, id, mode){
 }
 
 /* ================= 编辑器 ================= */
-function toInput(ts){
+function hhmm(ts){
   const d = new Date(ts);
-  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function endOfDayTs(ts){
+  const d = new Date(ts);
+  d.setHours(23, 59, 0, 0);
+  return d.getTime();
+}
+function fmtDue(ts){
+  const d = new Date(ts);
+  return (d.getMonth()+1) + '月' + d.getDate() + '日 ' + WEEK_CN[(d.getDay()+6)%7] + ' ' + hhmm(ts);
 }
 function openEditor(item, parentId){
   let type = item ? item.type : (editCtx && editCtx.lastType) || 'daily';
+  let parent = null;
   if (!item && parentId){
-    const parent = findNode(state.items, parentId);
+    parent = findNode(state.items, parentId);
     if (parent) type = parent.type;
   }
-  editCtx = { item: item || null, parentId: parentId || null, type: type };
+  const nowTs = Date.now();
+  const startTs = item && item.start ? item.start : nowTs;
+  let endTs;
+  if (item && item.end) endTs = item.end;
+  else if (parent && parent.end) endTs = parent.end;
+  else endTs = endOfDayTs(nowTs + 7*86400000);
+  editCtx = {
+    item: item || null, parentId: parentId || null, type: type,
+    startTs: startTs, endTs: endTs,
+    calY: new Date(endTs).getFullYear(), calM: new Date(endTs).getMonth()
+  };
   $('#edTitle').textContent = item ? '编辑事项' : (parentId ? '添加子事件' : '新建待办');
   $('#fTitle').value = item ? item.title : '';
   $('#fNote').value = item ? (item.note || '') : '';
   $('#fTypeWrap').classList.toggle('hidden', !!parentId);
   renderTypeChips();
-  const isCustom = editCtx.type === 'custom';
-  $('#fRange').classList.toggle('hidden', !isCustom);
-  $('#fStart').value = toInput(item && item.start ? item.start : Date.now());
-  $('#fEnd').value = toInput(item && item.end ? item.end : Date.now() + 7*86400000);
+  $('#fCustom').classList.toggle('hidden', type !== 'custom');
+  $('#fTime').value = hhmm(endTs);
+  renderCalendar();
   show('ovEditor');
   setTimeout(function(){ $('#fTitle').focus(); }, 120);
+}
+function setEndTs(ts){
+  if (!editCtx) return;
+  editCtx.endTs = ts;
+  const d = new Date(ts);
+  editCtx.calY = d.getFullYear();
+  editCtx.calM = d.getMonth();
+  $('#fTime').value = hhmm(ts);
+  renderCalendar();
+}
+function renderCalendar(){
+  if (!editCtx) return;
+  const y = editCtx.calY, m = editCtx.calM;
+  const first = new Date(y, m, 1);
+  const days = new Date(y, m+1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7;
+  const today = new Date();
+  const sel = new Date(editCtx.endTs);
+  let html = '<div class="cal-head">' +
+    '<button type="button" class="cal-nav" data-cal="prev" aria-label="上个月">‹</button>' +
+    '<div class="cal-title">' + y + ' 年 ' + (m+1) + ' 月</div>' +
+    '<button type="button" class="cal-nav" data-cal="next" aria-label="下个月">›</button></div>' +
+    '<div class="cal-grid">';
+  ['一','二','三','四','五','六','日'].forEach(function(w){ html += '<div class="cal-w">' + w + '</div>'; });
+  for (let i=0;i<lead;i++) html += '<div></div>';
+  for (let d=1; d<=days; d++){
+    const cls = ['cal-d'];
+    if (today.getFullYear()===y && today.getMonth()===m && today.getDate()===d) cls.push('today');
+    if (sel.getFullYear()===y && sel.getMonth()===m && sel.getDate()===d) cls.push('sel');
+    html += '<button type="button" class="' + cls.join(' ') + '" data-cal="day" data-day="' + d + '">' + d + '</button>';
+  }
+  html += '</div>';
+  $('#fCal').innerHTML = html;
+  $('#fDueLabel').textContent = fmtDue(editCtx.endTs);
 }
 function renderTypeChips(){
   $('#fTypes').innerHTML = CATS.map(function(c){
@@ -717,9 +796,10 @@ function saveEditor(){
   const isCustom = type === 'custom';
   let start = null, end = null;
   if (isCustom){
-    start = $('#fStart').value ? new Date($('#fStart').value).getTime() : Date.now();
-    end = $('#fEnd').value ? new Date($('#fEnd').value).getTime() : start + 7*86400000;
-    if (end <= start){ toast('结束时间要晚于开始时间'); return; }
+    start = editCtx.startTs || Date.now();
+    end = editCtx.endTs;
+    if (!end){ toast('请选择截止日期'); return; }
+    if (end <= start){ toast('截止时间要晚于开始时间'); return; }
   }
   if (editCtx.item){
     const it = editCtx.item;
@@ -964,7 +1044,53 @@ function bind(){
     if (!b) return;
     editCtx.type = b.dataset.pick;
     renderTypeChips();
-    $('#fRange').classList.toggle('hidden', editCtx.type !== 'custom');
+    const isCustom = editCtx.type === 'custom';
+    $('#fCustom').classList.toggle('hidden', !isCustom);
+    if (isCustom) renderCalendar();
+  });
+
+  $('#fQuick').addEventListener('click', function(e){
+    const b = e.target.closest('[data-quick]');
+    if (!b || !editCtx) return;
+    const n = new Date();
+    let ts;
+    if (b.dataset.quick === 'today'){
+      ts = endOfDayTs(n.getTime());
+    } else if (b.dataset.quick === 'week'){
+      const dow = (n.getDay() + 6) % 7;
+      n.setDate(n.getDate() + (6 - dow));
+      ts = endOfDayTs(n.getTime());
+    } else {
+      ts = new Date(n.getFullYear(), n.getMonth()+1, 0, 23, 59, 0, 0).getTime();
+    }
+    setEndTs(ts);
+  });
+
+  $('#fCal').addEventListener('click', function(e){
+    const b = e.target.closest('[data-cal]');
+    if (!b || !editCtx) return;
+    const act = b.dataset.cal;
+    if (act === 'prev' || act === 'next'){
+      editCtx.calM += (act === 'next' ? 1 : -1);
+      if (editCtx.calM < 0){ editCtx.calM = 11; editCtx.calY--; }
+      if (editCtx.calM > 11){ editCtx.calM = 0; editCtx.calY++; }
+      renderCalendar();
+      return;
+    }
+    const day = parseInt(b.dataset.day, 10);
+    const old = new Date(editCtx.endTs);
+    setEndTs(new Date(editCtx.calY, editCtx.calM, day, old.getHours(), old.getMinutes(), 0, 0).getTime());
+  });
+
+  $('#fTime').addEventListener('change', function(){
+    if (!editCtx) return;
+    const v = $('#fTime').value;
+    if (!v) return;
+    const parts = v.split(':');
+    const d = new Date(editCtx.endTs);
+    d.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
+    editCtx.endTs = d.getTime();
+    renderCalendar();
   });
   $('#fSave').addEventListener('click', saveEditor);
 
