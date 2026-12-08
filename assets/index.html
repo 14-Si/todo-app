@@ -254,7 +254,10 @@
       <span>周期切换时自动重置<small>新的一天/周/月/季/年，把对应事项重置为「待办理」</small></span>
       <button class="sw" id="swReset" aria-label="自动重置"></button>
     </div>
+    <div class="help" id="wStatus" style="margin:0 0 10px">桌面小部件：检查中…</div>
     <div class="rows">
+      <button class="btn" id="btnPin">添加到桌面（小部件）</button>
+      <button class="btn" id="btnWidgetRefresh">刷新小部件</button>
       <button class="btn" id="btnBackup">复制数据备份</button>
       <button class="btn" id="btnClearDone">清除已完成事项</button>
     </div>
@@ -694,6 +697,15 @@ function reconcile(){
   })(state.items);
 }
 function moveTo(type, id, mode){
+  if (mode === 'bottom' || mode === 'up' || mode === 'down'){
+    // 从「按时间」切到手动时，先把数组顺序固化成当前看到顺序
+    if (state.sortMode !== 'manual'){
+      const view = displayItems();
+      state.items.length = 0;
+      view.forEach(function(i){ state.items.push(i); });
+      state.sortMode = 'manual';
+    }
+  }
   const loc = findLoc(state.items, id, null);
   if (!loc) return;
   const arr = loc.list;
@@ -833,13 +845,20 @@ function openMenu(id){
   if (!loc) return;
   menuCtx = { id:id };
   const it = loc.item;
-  const first = loc.index === 0, last = loc.index === loc.list.length - 1;
+  const view = displayItems();
+  const vi = view.findIndex(function(x){ return x.id === id; });
+  const first = vi <= 0, last = vi === view.length - 1;
   $('#menuTitle').textContent = it.title;
+  const manual = state.sortMode === 'manual';
   const btns = [
     { act:'edit', text:'✎ 编辑' },
     { act:'child', text:'＋ 添加子事件' },
-    { act:'top', text:'⇧ 置顶', disabled:first && it.pinned },
-    { act:'bottom', text:'⇩ 置底', disabled:last && !it.pinned },
+    it.pinned
+      ? { act:'untop', text:'⇧ 取消置顶' }
+      : { act:'top', text:'⇧ 置顶', disabled:first },
+    (manual && last && !it.pinned)
+      ? { act:'unbottom', text:'⇩ 取消置底' }
+      : { act:'bottom', text:'⇩ 置底', disabled:last && !it.pinned },
     { act:'up', text:'↑ 上移', disabled:first },
     { act:'down', text:'↓ 下移', disabled:last },
     { act:'del', text:'🗑 删除', danger:true }
@@ -858,6 +877,17 @@ async function doMenu(act){
   const it = loc.item;
   if (act === 'edit'){ closeAll(); openEditor(it, null); return; }
   if (act === 'child'){ closeAll(); openEditor(null, id); return; }
+  if (act === 'untop'){
+    it.pinned = false;
+    closeAll(); persist(); render(); toast('已取消置顶');
+    return;
+  }
+  if (act === 'unbottom'){
+    it.pinned = false;
+    state.sortMode = 'auto';
+    closeAll(); persist(); render(); toast('已取消置底，恢复按时间排序');
+    return;
+  }
   if (act === 'del'){
     const n = countTree([it]);
     const msg = '删除「' + it.title + '」' + (n > 1 ? '及 ' + (n-1) + ' 个子事件' : '') + '？删除后无法恢复。';
@@ -936,6 +966,21 @@ function onPointerUp(e){
 }
 
 /* ================= 设置 ================= */
+function updateWidgetStatus(){
+  const el = $('#wStatus');
+  if (!el) return;
+  if (Native && Native.widgetInfo){
+    try {
+      const info = JSON.parse(Native.widgetInfo());
+      const kb = info.data > 0 ? Math.max(1, Math.round(info.data / 1024)) : 0;
+      el.textContent = info.count > 0
+        ? '桌面小部件：已添加 ' + info.count + ' 个 · 已保存数据 ' + kb + ' KB'
+        : '桌面小部件：还没有添加到桌面（点下面按钮添加）';
+      return;
+    } catch (e) {}
+  }
+  el.textContent = '桌面小部件：请长按桌面空白处 → 小部件 → 待办清单';
+}
 function backup(){
   const data = JSON.stringify(state);
   if (Native && Native.copy){
@@ -1028,6 +1073,7 @@ function bind(){
   $('#fab').addEventListener('click', function(){ openEditor(null, null); });
   $('#btnSettings').addEventListener('click', function(){
     $('#swReset').classList.toggle('on', !!state.settings.autoReset);
+    updateWidgetStatus();
     show('ovSet');
   });
   $('#swReset').addEventListener('click', function(){
@@ -1035,6 +1081,24 @@ function bind(){
     $('#swReset').classList.toggle('on', state.settings.autoReset);
     persist();
     toast(state.settings.autoReset ? '已开启自动重置' : '已关闭自动重置');
+  });
+  $('#btnPin').addEventListener('click', function(){
+    if (Native && Native.pinWidget){
+      let ok = false;
+      try { ok = Native.pinWidget(); } catch (e) { ok = false; }
+      toast(ok ? '请在系统弹窗中确认添加' : '请长按桌面空白处 → 小部件 → 待办清单');
+    } else {
+      toast('请长按桌面空白处 → 小部件 → 待办清单');
+    }
+  });
+  $('#btnWidgetRefresh').addEventListener('click', function(){
+    if (Native && Native.refreshWidgets){
+      try { Native.refreshWidgets(); toast('已刷新小部件'); }
+      catch (e) { toast('刷新失败'); }
+    } else {
+      toast('浏览器里没有小部件');
+    }
+    updateWidgetStatus();
   });
   $('#btnBackup').addEventListener('click', backup);
   $('#btnClearDone').addEventListener('click', clearDone);

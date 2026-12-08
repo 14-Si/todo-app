@@ -84,6 +84,24 @@ const qa=(d,s)=>[...d.querySelectorAll(s)];
   click(w, q(d,'#fSave'));
   ok('子节点存在', !!q(d,'.children .node'));
   ok('子项继承每周', q(d,'.children .node .cat').textContent==='每周', q(d,'.children .node .cat').textContent);
+  // 取消置顶
+  const firstMenu = qa(d,'.list > .node')[0].querySelector('.act-more');
+  click(w, firstMenu);
+  ok('菜单显示取消置顶', q(d,'#menuList').textContent.includes('取消置顶'), q(d,'#menuList').textContent);
+  click(w, q(d,'#menuList [data-act="untop"]'));
+  ok('取消置顶后回到按时间顺序', qa(d,'.list > .node .tt')[0].textContent === '明天交付', qa(d,'.list > .node .tt').map(x=>x.textContent));
+
+  // 置底与取消置底
+  click(w, qa(d,'.list > .node')[0].querySelector('.act-more'));
+  click(w, q(d,'#menuList [data-act="bottom"]'));
+  const titlesAfterBottom = qa(d,'.list > .node .tt').map(x=>x.textContent);
+  ok('置底生效', titlesAfterBottom[titlesAfterBottom.length-1] === '明天交付', titlesAfterBottom);
+  const lastNode = qa(d,'.list > .node').slice(-1)[0];
+  click(w, lastNode.querySelector('.act-more'));
+  ok('菜单显示取消置底', q(d,'#menuList').textContent.includes('取消置底'), q(d,'#menuList').textContent);
+  click(w, q(d,'#menuList [data-act="unbottom"]'));
+  ok('取消置底恢复按时间', qa(d,'.list > .node .tt')[0].textContent === '明天交付', qa(d,'.list > .node .tt').map(x=>x.textContent));
+
   // 排序切换
   click(w, q(d,'#btnSort'));
   ok('切到手动', q(d,'#btnSort').textContent.includes('手动'));
